@@ -1,0 +1,23 @@
+{
+  "clientToken": "YOUR_DISCORD_BOT_TOKEN",
+  "clientPrefix": ".",
+  "developerIds": [
+    "YOUR_USER_ID"
+  ],
+  "pexelsKey": "YOUR_PEXELS_API_KEY",
+  "lavalink": {
+    "name": "Primary",
+    "host": "your-lavalink-host",
+    "port": 2333,
+    "password": "YOUR_LAVALINK_PASSWORD",
+    "secure": false,
+    "resumeByInfo": false,
+    "resumeTimeout": 60,
+    "shards": 1,
+    "source": "dzsearch"
+  },
+  "spotify": {
+    "clientId": "YOUR_SPOTIFY_CLIENT_ID",
+    "clientSecret": "YOUR_SPOTIFY_CLIENT_SECRET"
+  }
+}
