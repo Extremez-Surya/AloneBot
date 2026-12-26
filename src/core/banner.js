@@ -154,7 +154,11 @@ function renderBanner({ fileName, title, subtitle, colors }) {
   });
 
   const pngData = resvg.render();
-  fs.writeFileSync(outPath, pngData.asPng());
+  try {
+    fs.writeFileSync(outPath, pngData.asPng());
+  } catch {
+    // Ignore transient Windows file lock if banner already exists on disk
+  }
   cache.set(fileName, key);
 
   return outPath;

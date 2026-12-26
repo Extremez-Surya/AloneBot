@@ -2,7 +2,7 @@ const { SlashCommandBuilder, MessageFlags } = require('discord.js');
 const { formatReply } = require('../../core/ui.js');
 const premiumDb = require('../../core/premiumDb.js');
 const { parseDuration } = require('../../core/giveawayManager.js');
-const { formatExpiry, isBotDeveloper } = require('../../core/premiumUI.js');
+const { formatExpiry, isBotDeveloper, buildBuyStepReply } = require('../../core/premiumUI.js');
 
 const PAGE_SIZE = 10;
 
@@ -189,6 +189,18 @@ module.exports = {
         .setName('redeem')
         .setDescription('Redeem a one-time premium gift code for yourself or this server.')
         .addStringOption((o) => o.setName('code').setDescription('Gift code (e.g. ALONE-A1B2-C3D4)').setRequired(true))
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('buy')
+        .setDescription('Buy User or Server Premium (Monthly / Quarterly / Yearly / Lifetime).')
+    )
+    .addSubcommand((sub) =>
+      sub
+        .setName('status')
+        .setDescription('Check Premium status for a user and this server.')
+        .addUserOption((o) => o.setName('user').setDescription('User to check (defaults to you)').setRequired(false))
+        .addStringOption((o) => o.setName('server').setDescription('Server ID to check (defaults to current)').setRequired(false))
     ),
 
   category: 'premium',
@@ -196,6 +208,56 @@ module.exports = {
 
   async execute(client, interaction) {
     const sub = interaction.options.getSubcommand();
+
+    if (sub === 'buy') {
+      return interaction.reply(buildBuyStepReply(client, interaction.user.id, 'scope', null, null, 'prem'));
+    }
+
+    if (sub === 'status') {
+      const targetUser = interaction.options.getUser('user') || interaction.user;
+      const guildId = interaction.options.getString('server')?.trim() || interaction.guildId;
+      const guildObj = client.guilds?.cache?.get(guildId) || (guildId === interaction.guildId ? interaction.guild : null);
+
+      const uRec = premiumDb.getUserPremium(targetUser.id);
+      const gRec = premiumDb.getGuildPremium(guildId);
+
+      const userBlock = uRec
+        ? [
+            `**👤 User Status — ${targetUser.username}**`,
+            `> ├─ **Status:** 🟢 \`Active\``,
+            `> ├─ **Tier:** \`${uRec.tier}\``,
+            `> ├─ **Activated:** <t:${uRec.added_at}:R>`,
+            `> ╰─ **Expires:** ${formatExpiry(uRec.expires_at)}`,
+          ].join('\n')
+        : [`**👤 User Status — ${targetUser.username}**`, '> ╰─ **Status:** 🔴 `Inactive`'].join('\n');
+
+      const serverBlock = gRec
+        ? [
+            `**🏠 Server Status — ${guildObj?.name || guildId}**`,
+            `> ├─ **Status:** 🟢 \`Active\``,
+            `> ├─ **Tier:** \`${gRec.tier}\``,
+            `> ├─ **Activated:** <t:${gRec.added_at}:R>`,
+            `> ╰─ **Expires:** ${formatExpiry(gRec.expires_at)}`,
+          ].join('\n')
+        : [`**🏠 Server Status — ${guildObj?.name || guildId}**`, '> ╰─ **Status:** 🔴 `Inactive`'].join('\n');
+
+      /** @type {import('../../core/types').ButtonInput[] | undefined} */
+      const buttons =
+        !uRec || !gRec ? [{ id: `prem:status_buy:${interaction.user.id}`, label: 'Buy Premium', emoji: '🛒', style: 'green' }] : undefined;
+
+      return interaction.reply(
+        /** @type {import('discord.js').InteractionReplyOptions} */ (
+          formatReply({
+            container: {
+              color: uRec || gRec ? '#FEE75C' : '#5865F2',
+              blocks: [{ text: '## 👑 Premium Status', thumbnail: targetUser.displayAvatarURL({ size: 256 }) }, '---', userBlock, '---', serverBlock],
+              buttons,
+              footer: `Requested by ${interaction.user.username}`,
+            },
+          })
+        )
+      );
+    }
 
     if (sub === 'redeem') {
       const code = interaction.options.getString('code');
@@ -495,15 +557,31 @@ module.exports = {
 
   async handleAction(client, interaction) {
     if (!interaction.isButton()) return;
-    const [, action, ownerId, tab, pageStr] = interaction.customId.split(':');
-    if (action !== 'list_tab') return;
+    const [, action, ownerId, arg1, arg2] = interaction.customId.split(':');
     if (ownerId && interaction.user.id !== ownerId) {
       return interaction.reply({
-        content: 'Only the person who opened `/prem list` can use these buttons.',
+        content: 'Only the command user can use these buttons.',
         flags: MessageFlags.Ephemeral,
       });
     }
-    const payload = buildListReply(client, interaction.user, tab || 'users', Number(pageStr) || 0);
+
+    if (action === 'status_buy' || action === 'buy_back') {
+      const payload = buildBuyStepReply(client, ownerId, 'scope', null, null, 'prem');
+      return interaction.update(/** @type {import('discord.js').InteractionUpdateOptions} */ (payload));
+    }
+
+    if (action === 'buy_scope') {
+      const payload = buildBuyStepReply(client, ownerId, 'plan', /** @type {'user' | 'server'} */ (arg1), null, 'prem');
+      return interaction.update(/** @type {import('discord.js').InteractionUpdateOptions} */ (payload));
+    }
+
+    if (action === 'buy_plan') {
+      const payload = buildBuyStepReply(client, ownerId, 'checkout', /** @type {'user' | 'server'} */ (arg1), arg2, 'prem');
+      return interaction.update(/** @type {import('discord.js').InteractionUpdateOptions} */ (payload));
+    }
+
+    if (action !== 'list_tab') return;
+    const payload = buildListReply(client, interaction.user, arg1 || 'users', Number(arg2) || 0);
     return interaction.update(/** @type {import('discord.js').InteractionUpdateOptions} */ (payload));
   },
 };

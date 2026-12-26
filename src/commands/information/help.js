@@ -14,6 +14,7 @@ const CATEGORY_INFO = {
   premium: { emoji: '👑', label: 'Premium', desc: 'User & server premium management and perks' },
   custombot: { emoji: '🤖', label: 'Custom Bot', desc: 'Server-only bot avatar, banner, name & bio (Premium)' },
   music: { emoji: '🎵', label: 'Music', desc: 'High-quality Lavalink music, filters, playlists & 24/7' },
+  accounts: { emoji: '🔗', label: 'Multi-Accounts', desc: 'Link up to 3 accounts & switch slots' },
   moderation: { emoji: '🛡️', label: 'Moderation', desc: 'Server safety & moderation tools' },
   fun: { emoji: '🎮', label: 'Fun', desc: 'Games & entertainment' },
   economy: { emoji: '💰', label: 'Economy', desc: 'Coins, shop & rewards' },

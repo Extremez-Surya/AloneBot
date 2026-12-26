@@ -3,6 +3,7 @@ const premiumDb = require('../../core/premiumDb.js');
 const { buildBuyStepReply } = require('../../core/premiumUI.js');
 
 /**
+ * High-converting minimal Premium showcase UI
  * @returns {import('../../core/types').ContainerV2Input}
  */
 function buildCommandsUI(bot) {
@@ -11,74 +12,80 @@ function buildCommandsUI(bot) {
   const supportUrl = bot.client.config?.supportUrl || 'https://discord.gg/lismocloud';
 
   return {
-    color: '#FEE75C',
+    color: '#F59E0B',
     blocks: [
       {
         text: [
           '## 👑 Alone Premium',
-          `Your Status: ${userPrem ? `\`${userPrem.tier}\`` : '`Free`'} • Server Status: ${guildPrem ? `\`${guildPrem.tier}\`` : '`Free`'}`,
+          `You: ${userPrem ? `**${userPrem.tier}**` : '`Free`'}  ·  Server: ${guildPrem ? `**${guildPrem.tier}**` : '`Free`'}`,
         ].join('\n'),
         thumbnail: bot.client.user?.displayAvatarURL({ size: 256 }) || undefined,
       },
       '---',
       [
-        '**⌨️ Premium Commands**',
-        '> ├─ `/premium` — View Premium commands & perks',
-        '> ├─ `/buypremium` — Buy User or Server Premium',
-        '> ├─ `/premiumstatus` — Check User & Server Premium status',
-        '> ├─ `/prem redeem` — Redeem a Premium gift code',
-        '> ╰─ *(Dev)* `/prem add|update|remove|list|gencode`',
+        '**Free**  ·  2-row player · `Pill Dock` banner · core commands',
+        '**Pro (User)**  ·  5-row controller · Audio Filters · Playlists · Liked · Global AFK · No-Prefix',
+        '**Server Pro**  ·  `/dj setup` Studio · `/skins` (75 cards + Deck Builder) · `24/7` · `/custombot`',
       ].join('\n'),
+      '---',
+      '`/prem buy`  ·  `/prem status`  ·  `/prem redeem <code>`',
     ],
     buttons: [
-      { id: `premium:perks:${bot.user.id}`, label: 'Perks', emoji: '💎', style: 'blue' },
-      { id: `premium:buy:${bot.user.id}`, label: 'Buy Premium', emoji: '🛒', style: 'green' },
-      { label: 'Discord Server', emoji: '💬', url: supportUrl },
+      { id: `premium:perks:${bot.user.id}`, label: 'Compare Plans', emoji: '💎', style: 'blue' },
+      { id: `premium:buy:${bot.user.id}`, label: 'Upgrade Now', emoji: '🛒', style: 'green' },
+      { label: 'Support', emoji: '💬', url: supportUrl },
     ],
-    footer: `Click Perks below to view everything Premium unlocks • ${bot.user.username}`,
+    footer: `Alone Premium • Instant activation`,
   };
 }
 
 /**
+ * Crisp Free vs Pro vs Server Pro comparison table
  * @returns {import('../../core/types').ContainerV2Input}
  */
 function buildPerksUI(bot) {
   const supportUrl = bot.client.config?.supportUrl || 'https://discord.gg/lismocloud';
 
   return {
-    color: '#FEE75C',
+    color: '#F59E0B',
     blocks: [
       {
-        text: '## 💎 Alone Premium Perks\nEverything unlocked for Premium Users & Premium Servers.',
+        text: '## 💎 Free vs Pro vs Server Pro\nChoose your level of control.',
         thumbnail: bot.client.user?.displayAvatarURL({ size: 256 }) || undefined,
       },
       '---',
       [
-        '**👤 User Premium Perks**',
-        '> ├─ **Personal Playlists** (`/playlist create|add|load|list`)',
-        '> ├─ **Audio Filters** (`/music audio filter` — Bassboost, Nightcore, 8D, Lo-Fi)',
-        '> ╰─ Priority support & donor recognition',
+        '**⚪ Free**',
+        '> Music: `2-row controller` · `Pill Dock` banner · `/play` `/queue` lyrics',
+        '> Server: `/music config channel` · Server AFK · Embeds · Tracking · Giveaways',
       ].join('\n'),
       '---',
       [
-        '**🏠 Server Premium Perks**',
-        '> ├─ **Custom Bot Profile** (`/custombot avatar|banner|name|bio`)',
-        '> ├─ **24/7 Voice Mode** (`/music config 247`)',
-        '> ╰─ Dedicated server-wide Pro tier status',
+        '**🟣 Pro — User Premium**',
+        '> Music: **5-row Pro Controller** · **Audio Filters (Multi-EQ)** · `/playlist` · `/liked`',
+        '> Perks: **Global AFK** · **No-Prefix** · Priority support · `server_slots`',
+      ].join('\n'),
+      '---',
+      [
+        '**🟡 Server Pro — Full Studio**',
+        '> Studio: **`/dj setup`** (Pinned DJ + Pro Deck + `Song-Requests` thread + `/dj role`)',
+        '> Visuals: **`/skins`** (**75 live cards** + **Multi-Row Custom Deck Builder**)',
+        '> Power: **`24/7` VC Mode** (stays on Stop) · **`/custombot`** avatar/banner/name/bio',
+        '> Everyone in VC gets the full **5-row custom controller** automatically',
       ].join('\n'),
     ],
     buttons: [
-      { id: `premium:cmds:${bot.user.id}`, label: 'Commands', emoji: '◀️', style: 'gray' },
-      { id: `premium:buy:${bot.user.id}`, label: 'Buy Premium', emoji: '🛒', style: 'green' },
-      { label: 'Discord Server', emoji: '💬', url: supportUrl },
+      { id: `premium:cmds:${bot.user.id}`, label: 'Back', emoji: '◀️', style: 'gray' },
+      { id: `premium:buy:${bot.user.id}`, label: 'Upgrade Now', emoji: '🛒', style: 'green' },
+      { label: 'Support', emoji: '💬', url: supportUrl },
     ],
-    footer: `Requested by ${bot.user.username}`,
+    footer: `Alone Premium • Instant activation`,
   };
 }
 
 module.exports = defineCommand({
   name: 'premium',
-  description: 'View all Alone Premium commands and perks.',
+  description: 'Explore Alone Premium plans, perks & instant upgrades.',
   cooldown: 3,
 
   async run(bot) {

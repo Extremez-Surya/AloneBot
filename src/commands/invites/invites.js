@@ -57,10 +57,7 @@ module.exports = {
     .setName('invites')
     .setDescription('View and manage server invite stats, inviters, codes, and variables.')
     .addSubcommand((sub) =>
-      sub
-        .setName('stats')
-        .setDescription('Displays the invite stats of a member.')
-        .addUserOption((o) => o.setName('user').setDescription('Member (defaults to you)').setRequired(false))
+      sub.setName('my').setDescription('Displays your own invite stats (joins, left, fake, rejoins).')
     )
     .addSubcommand((sub) =>
       sub
@@ -100,8 +97,7 @@ module.exports = {
         .setDescription('Clear invite entries of a member or the entire server (Manage Server).')
         .addUserOption((o) => o.setName('user').setDescription('Member (omit to clear ALL server invites)').setRequired(false))
     )
-    .addSubcommand((sub) => sub.setName('reset').setDescription('Clears your own tracked invites in this server.'))
-    .addSubcommand((sub) => sub.setName('variables').setDescription('View all invite tracker variables.')),
+    .addSubcommand((sub) => sub.setName('reset').setDescription('Clears your own tracked invites in this server.')),
 
   category: 'invites',
   cooldown: 3,
@@ -110,8 +106,8 @@ module.exports = {
     const sub = interaction.options.getSubcommand();
     const guild = interaction.guild;
 
-    if (sub === 'stats') {
-      const target = interaction.options.getUser('user') || interaction.user;
+    if (sub === 'my') {
+      const target = interaction.user;
       const targetMember = await guild.members.fetch(target.id).catch(() => null);
       const displayName = targetMember?.displayName || target.globalName || target.username;
       const stats = inviteDb.getStats(guild.id, target.id);
@@ -248,27 +244,6 @@ module.exports = {
           formatReply({
             container: {
               blocks: ['## 🔄 Your Invites Reset', '---', `All of your tracked invite stats in **${guild.name}** have been cleared.`],
-              footer: `Requested by ${interaction.user.username}`,
-            },
-          })
-        )
-      );
-    }
-
-    if (sub === 'variables') {
-      return interaction.reply(
-        /** @type {import('discord.js').InteractionReplyOptions} */ (
-          formatReply({
-            container: {
-              blocks: [
-                '## 🧩 Invite Tracker Variables',
-                '---',
-                [
-                  '**👤 Member:** `{user}`, `{user.tag}`, `{user.name}`, `{user.display}`, `{user.id}`, `{user.avatar}`',
-                  '**📨 Inviter:** `{inviter}`, `{inviter.tag}`, `{inviter.name}`, `{inviter.invites}`, `{inviter.regular}`, `{inviter.bonus}`, `{inviter.leaves}`, `{inviter.fake}`, `{invite.code}`',
-                  '**🌐 Server:** `{server}`, `{server.members}`, `{member.count}`, `{embed:name}`',
-                ].join('\n'),
-              ],
               footer: `Requested by ${interaction.user.username}`,
             },
           })

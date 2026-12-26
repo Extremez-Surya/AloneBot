@@ -48,7 +48,15 @@ async function requireMusicContext(client, interaction, opts = {}) {
     return null;
   }
 
-  const player = client.music.players.get(interaction.guildId);
+  let player = client.music.players.get(interaction.guildId);
+  const botVoiceId = interaction.guild?.members?.me?.voice?.channelId || null;
+  if (player && !botVoiceId) {
+    // Stale ghost player left behind after bot was disconnected/kicked from VC
+    await player.destroy().catch(() => {});
+    client.music.players.delete(interaction.guildId);
+    player = undefined;
+  }
+
   if (requirePlayer && !player) {
     await interaction.reply({
       content: '🎵 Nothing is currently playing in this server.',

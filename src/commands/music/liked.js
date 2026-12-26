@@ -185,9 +185,11 @@ module.exports = {
         .addIntegerOption((o) => o.setName('position').setDescription('Track number (1, 2, ...)').setRequired(true).setMinValue(1))
     )
     .addSubcommand((sub) => sub.setName('list').setDescription('View and manage your saved Liked Songs.'))
+    .addSubcommand((sub) => sub.setName('addall').setDescription('Like the current song and all upcoming songs in the queue.'))
     .addSubcommand((sub) => sub.setName('play').setDescription('Queue and play all your Liked Songs.')),
 
   category: 'music',
+  premiumOnly: true,
   cooldown: 3,
 
   async execute(client, interaction) {
@@ -206,6 +208,36 @@ module.exports = {
       const removed = musicDb.unlikeTrackByIndex(interaction.user.id, pos);
       return interaction.reply(
         /** @type {import('discord.js').InteractionReplyOptions} */ (buildLikedRemoveCard(interaction.user, removed?.title || null, pos))
+      );
+    }
+
+    if (sub === 'addall') {
+      const ctx = await requireMusicContext(client, interaction, { requirePlayer: true });
+      if (!ctx) return;
+      const items = [ctx.player.queue.current, ...ctx.player.queue].filter(Boolean);
+      if (items.length === 0) {
+        return interaction.reply({ content: 'Nothing is playing or queued right now.', flags: MessageFlags.Ephemeral });
+      }
+      let added = 0;
+      for (const track of items) {
+        if (musicDb.likeTrack(interaction.user.id, track)) added++;
+      }
+      const total = musicDb.getLikedTracks(interaction.user.id).length;
+      return interaction.reply(
+        /** @type {import('discord.js').InteractionReplyOptions} */ (
+          formatReply({
+            container: {
+              color: '#EC4899',
+              blocks: [
+                '## ❤️ Added Queue to Liked Songs',
+                '---',
+                `Saved **${added}** new track(s) from the queue!\n> **Library Size:** \`${total}\` track(s)`,
+              ],
+              buttons: [{ id: `liked:view:${interaction.user.id}:0:home`, label: 'View List', emoji: '📋', style: 'blue' }],
+            },
+            secret: true,
+          })
+        )
       );
     }
 

@@ -3,10 +3,12 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  ChannelSelectMenuBuilder,
   ContainerBuilder,
   MediaGalleryBuilder,
   MediaGalleryItemBuilder,
   SeparatorBuilder,
+  SeparatorSpacingSize,
   StringSelectMenuBuilder,
   TextDisplayBuilder,
   AttachmentBuilder,
@@ -17,31 +19,31 @@ const {
 const { formatReply } = require('../../core/ui.js');
 const { Constants } = require('shoukaku');
 const { requireMusicContext } = require('../../core/musicChecks.js');
-const { FILTER_PRESETS, refreshNowPlayingMessage } = require('../../core/musicManager.js');
-const { BANNER_THEMES, renderMusicardTheme, formatMs } = require('../../core/musicCard.js');
+const { FILTER_PRESETS, LEO_FILTERS, refreshNowPlayingMessage } = require('../../core/musicManager.js');
+const { deployDjConsole } = require('../../core/djPanel.js');
+const { THEME_CATEGORIES, BANNER_THEMES, renderMusicardTheme, formatMs } = require('../../core/musicCard.js');
 const { parseDuration } = require('../../core/giveawayManager.js');
 const musicDb = require('../../core/musicDb.js');
 const premiumDb = require('../../core/premiumDb.js');
 const { isBotDeveloper } = require('../../core/premiumUI.js');
 
-async function buildPresetPanel(guildId, userId, selectedKey = null) {
-  const savedKey = musicDb.getSettings(guildId).banner_theme || 'melt';
-  const currentKey = selectedKey && BANNER_THEMES[selectedKey] ? selectedKey : savedKey;
-  const savedTheme = BANNER_THEMES[savedKey] || BANNER_THEMES.melt;
-  const currentTheme = BANNER_THEMES[currentKey] || BANNER_THEMES.melt;
+async function buildPresetPanel(guildId, userId, selectedKey = null, selectedCat = null) {
+  const savedKey = musicDb.getSettings(guildId).banner_theme || 'liquid_glass';
+  const baseKey = selectedKey && BANNER_THEMES[selectedKey] ? selectedKey : savedKey;
+  const activeCat =
+    selectedCat && THEME_CATEGORIES[selectedCat]
+      ? selectedCat
+      : BANNER_THEMES[baseKey]?.category || 'vinay';
+  const catThemes = Object.values(BANNER_THEMES).filter((t) => t.category === activeCat);
+  const currentKey =
+    selectedKey && BANNER_THEMES[selectedKey]?.category === activeCat
+      ? selectedKey
+      : catThemes.some((t) => t.key === baseKey)
+      ? baseKey
+      : catThemes[0]?.key || 'liquid_glass';
+  const currentTheme = BANNER_THEMES[currentKey] || BANNER_THEMES.liquid_glass;
 
-  const container = new ContainerBuilder()
-    .setAccentColor(currentTheme.int)
-    .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        [
-          '### 🎨 Server Musicard Theme Presets',
-          `> • **Current Saved Theme:** ${savedTheme.emoji} **${savedTheme.name}**`,
-          `> • **Previewing Theme:** ${currentTheme.emoji} **${currentTheme.name}**`,
-          '-# *Select a theme from the menu below to preview its Musicard style, then click Save Preset.*',
-        ].join('\n')
-      )
-    );
+  const container = new ContainerBuilder().setAccentColor(currentTheme.int);
 
   /** @type {AttachmentBuilder[]} */
   const files = [];
@@ -65,12 +67,28 @@ async function buildPresetPanel(guildId, userId, selectedKey = null) {
     // Preview optional
   }
 
-  const selectMenu = new StringSelectMenuBuilder()
-    .setCustomId(`music:preset_select:${userId}`)
-    .setPlaceholder('🎨 Select a Musicard Theme Preset...')
+  const categoryMenu = new StringSelectMenuBuilder()
+    .setCustomId(`music:preset_cat:${userId}`)
+    .setPlaceholder('📁 Select Theme Pack / Source...')
     .addOptions(
-      Object.values(BANNER_THEMES).map((t) => ({
-        label: `${t.name} Theme`,
+      Object.values(THEME_CATEGORIES).map((c) => {
+        const count = Object.values(BANNER_THEMES).filter((t) => t.category === c.key).length;
+        return {
+          label: `${c.name} (${count})`,
+          value: c.key,
+          description: c.desc,
+          emoji: c.emoji,
+          default: c.key === activeCat,
+        };
+      })
+    );
+
+  const themeMenu = new StringSelectMenuBuilder()
+    .setCustomId(`music:preset_select:${userId}:${activeCat}`)
+    .setPlaceholder(`🎨 Select ${THEME_CATEGORIES[activeCat]?.name || 'Theme'} style...`)
+    .addOptions(
+      catThemes.slice(0, 25).map((t) => ({
+        label: t.name,
         value: t.key,
         description: t.desc,
         emoji: t.emoji,
@@ -79,7 +97,8 @@ async function buildPresetPanel(guildId, userId, selectedKey = null) {
     );
 
   const isSaved = currentKey === savedKey;
-  const rowDropdown = new ActionRowBuilder().addComponents(selectMenu);
+  const rowCat = new ActionRowBuilder().addComponents(categoryMenu);
+  const rowDropdown = new ActionRowBuilder().addComponents(themeMenu);
   const rowButtons = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId(`music:preset_save:${userId}:${currentKey}`)
@@ -94,7 +113,7 @@ async function buildPresetPanel(guildId, userId, selectedKey = null) {
       .setStyle(ButtonStyle.Secondary)
   );
 
-  container.addSeparatorComponents(new SeparatorBuilder()).addActionRowComponents(rowDropdown, rowButtons);
+  container.addSeparatorComponents(new SeparatorBuilder()).addActionRowComponents(rowCat, rowDropdown, rowButtons);
   return { components: [container], files, flags: MessageFlags.IsComponentsV2 };
 }
 
@@ -185,6 +204,54 @@ function buildSimilarPanel(cur, userId, state) {
   });
 }
 
+const LAVALINK_PAGE_SIZE = 5;
+
+function buildLavalinkPage(client, userId, page = 0) {
+  const nodes = [...client.music.shoukaku.nodes.values()].sort((a, b) => {
+    const rank = (s) => (s === Constants.State.CONNECTED ? 0 : s === Constants.State.CONNECTING ? 1 : 2);
+    return rank(a.state) - rank(b.state);
+  });
+  const onlineCount = nodes.filter((n) => n.state === Constants.State.CONNECTED).length;
+  const totalPages = Math.max(1, Math.ceil(nodes.length / LAVALINK_PAGE_SIZE));
+  const safePage = Math.max(0, Math.min(page, totalPages - 1));
+  const slice = nodes.slice(safePage * LAVALINK_PAGE_SIZE, (safePage + 1) * LAVALINK_PAGE_SIZE);
+
+  const lines = slice.map((n) => {
+    const stateLabel =
+      n.state === Constants.State.CONNECTED
+        ? '🟢 Connected'
+        : n.state === Constants.State.CONNECTING
+          ? '🟡 Connecting'
+          : '🔴 Disconnected';
+    const stats = n.stats;
+    const memUsed = stats?.memory ? `${Math.round(stats.memory.used / 1024 / 1024)} MB` : 'N/A';
+    const cpu = stats?.cpu ? `${(stats.cpu.systemLoad * 100).toFixed(1)}%` : 'N/A';
+    return [
+      `**${n.name}** — ${stateLabel}`,
+      `> ├─ **Players:** \`${stats?.players ?? 0}\` (\`${stats?.playingPlayers ?? 0}\` playing)`,
+      `> ├─ **CPU Load:** \`${cpu}\` • **RAM:** \`${memUsed}\``,
+      `> ╰─ **Uptime:** \`${stats?.uptime ? `${Math.floor(stats.uptime / 60000)}m` : 'N/A'}\``,
+    ].join('\n');
+  });
+
+  return formatReply({
+    container: {
+      color: '#06B6D4',
+      blocks: [
+        `## 📡 Lavalink Audio Nodes (${onlineCount}/${nodes.length} Online)`,
+        '---',
+        lines.join('\n\n'),
+      ],
+      buttons: [
+        { id: `music:lavalink_page:${userId}:${safePage - 1}`, label: 'Prev', emoji: '◀️', style: 'gray', disabled: safePage === 0 },
+        { id: `music:lavalink_page:${userId}:${safePage}`, label: 'Refresh', emoji: '🔄', style: 'blue' },
+        { id: `music:lavalink_page:${userId}:${safePage + 1}`, label: 'Next', emoji: '▶️', style: 'gray', disabled: safePage >= totalPages - 1 },
+      ],
+      footer: `Page ${safePage + 1}/${totalPages} • Showing ${slice.length} of ${nodes.length} node(s)`,
+    },
+  });
+}
+
 /** @type {Map<string, NodeJS.Timeout>} */
 const sleepTimers = new Map();
 
@@ -253,6 +320,12 @@ module.exports = {
             .addIntegerOption((o) => o.setName('seconds').setDescription('Seconds to rewind').setMinValue(1).setMaxValue(300))
         )
         .addSubcommand((s) => s.setName('similar').setDescription('Queue a similar/recommended track based on the current song.'))
+        .addSubcommand((s) =>
+          s
+            .setName('playnow')
+            .setDescription('Play a song immediately (skips current track).')
+            .addStringOption((o) => o.setName('query').setDescription('Song name or URL').setRequired(true))
+        )
         .addSubcommand((s) => s.setName('forceskip').setDescription('Force skip the current track immediately (DJ/ManageGuild).'))
         .addSubcommand((s) => s.setName('voteskip').setDescription('Vote to skip the currently playing song.'))
     )
@@ -299,6 +372,18 @@ module.exports = {
         )
         .addSubcommand((s) => s.setName('autoplay').setDescription('Toggle automatic related tracks when the queue finishes.'))
         .addSubcommand((s) => s.setName('clearinactive').setDescription('Remove queued tracks requested by users who left the VC.'))
+        .addSubcommand((s) =>
+          s
+            .setName('bump')
+            .setDescription('Move a queued track to the top (#1) of the queue.')
+            .addIntegerOption((o) => o.setName('position').setDescription('Track position (2, 3...)').setRequired(true).setMinValue(2))
+        )
+        .addSubcommand((s) =>
+          s
+            .setName('artistradio')
+            .setDescription('Queue up to 10 top songs by an artist.')
+            .addStringOption((o) => o.setName('artist').setDescription('Artist / singer name').setRequired(true))
+        )
     )
     .addSubcommandGroup((g) =>
       g
@@ -311,9 +396,9 @@ module.exports = {
             .addStringOption((o) =>
               o
                 .setName('preset')
-                .setDescription('Filter preset')
+                .setDescription('Filter preset (type to search all 28 presets, or "reset"/"off")')
                 .setRequired(true)
-                .addChoices(...Object.entries(FILTER_PRESETS).map(([value, f]) => ({ name: f.label, value })))
+                .setAutocomplete(true)
             )
         )
         .addSubcommand((s) =>
@@ -355,23 +440,23 @@ module.exports = {
         )
         .addSubcommand((s) =>
           s
-            .setName('setup')
-            .setDescription('Set or disable a dedicated song-request channel (Manage Server).')
-            .addChannelOption((o) => o.setName('channel').setDescription('Request channel (omit to disable)').setRequired(false))
+            .setName('channel')
+            .setDescription('Restrict all music commands to one text channel (omit to allow everywhere).')
+            .addChannelOption((o) =>
+              o
+                .setName('channel')
+                .setDescription('Channel for music commands (omit to remove restriction)')
+                .addChannelTypes(ChannelType.GuildText)
+                .setRequired(false)
+            )
         )
         .addSubcommand((s) => s.setName('247').setDescription('Toggle 24/7 voice channel mode for this server (Premium).'))
         .addSubcommand((s) => s.setName('forcefix').setDescription('Reconnect the voice player and resume the current track.'))
         .addSubcommand((s) =>
           s
-            .setName('theme')
-            .setDescription('Configure & preview the server’s Musicard theme preset (Manage Server).')
-            .addStringOption((o) =>
-              o
-                .setName('preset')
-                .setDescription('Optional preset to apply immediately (omit for interactive preview)')
-                .setRequired(false)
-                .addChoices(...Object.entries(BANNER_THEMES).map(([value, t]) => ({ name: `${t.emoji} ${t.name}`, value })))
-            )
+            .setName('defaultvolume')
+            .setDescription('Set the server’s default music volume (1-150%, Manage Server).')
+            .addIntegerOption((o) => o.setName('volume').setDescription('Default volume (1-150)').setRequired(true).setMinValue(1).setMaxValue(150))
         )
     )
     .addSubcommandGroup((g) =>
@@ -484,6 +569,41 @@ module.exports = {
         ctx.player.data.set(`similar:${interaction.user.id}`, state);
         return interaction.editReply(
           /** @type {import('discord.js').InteractionEditReplyOptions} */ (buildSimilarPanel(cur, interaction.user.id, state))
+        );
+      }
+
+      if (sub === 'playnow') {
+        const ctx = await requireMusicContext(client, interaction, { requirePlayer: false, requireDJ: true });
+        if (!ctx) return;
+        const query = interaction.options.getString('query').trim();
+        await interaction.deferReply();
+        let player = ctx.player;
+        if (!player) {
+          player = await ctx.music.createPlayer({
+            guildId: interaction.guildId,
+            voiceId: ctx.voiceChannel.id,
+            textId: interaction.channelId,
+            deaf: true,
+            volume: musicDb.getSettings(interaction.guildId).default_volume,
+          });
+        }
+        const res = await ctx.music.search(query, { requester: interaction.user }).catch(() => null);
+        const track = res?.tracks?.[0];
+        if (!track) {
+          return interaction.editReply({ content: `❌ No results found for **${query}**.` });
+        }
+        player.queue.unshift(track);
+        if (player.playing || player.paused) await player.skip();
+        else await player.play();
+        return interaction.editReply(
+          /** @type {import('discord.js').InteractionEditReplyOptions} */ (
+            formatReply({
+              container: {
+                color: '#5865F2',
+                blocks: [`⚡ Playing now: **[${track.title}](${track.uri})** (\`${track.isStream ? 'LIVE' : formatMs(track.length)}\`)`],
+              },
+            })
+          )
         );
       }
 
@@ -620,6 +740,57 @@ module.exports = {
               : '✅ All queued tracks belong to members currently in the voice channel.',
         });
       }
+
+      if (sub === 'bump') {
+        const ctx = await requireMusicContext(client, interaction, { requirePlayer: true, requireDJ: true });
+        if (!ctx) return;
+        const pos = interaction.options.getInteger('position');
+        if (pos > ctx.player.queue.size) {
+          return interaction.reply({ content: `Queue only has **${ctx.player.queue.size}** upcoming track(s).`, flags: MessageFlags.Ephemeral });
+        }
+        const [track] = ctx.player.queue.splice(pos - 1, 1);
+        ctx.player.queue.unshift(track);
+        return interaction.reply({ content: `🔝 Bumped **${track.title}** from \`#${pos}\` to \`#1\`!` });
+      }
+
+      if (sub === 'artistradio') {
+        const ctx = await requireMusicContext(client, interaction, { requirePlayer: false });
+        if (!ctx) return;
+        const artist = interaction.options.getString('artist').trim();
+        await interaction.deferReply();
+        const res = await ctx.music.search(artist, { requester: interaction.user }).catch(() => null);
+        const tracks = res?.tracks?.slice(0, 10) || [];
+        if (!tracks.length) {
+          return interaction.editReply({ content: `❌ No tracks found for artist **${artist}**.` });
+        }
+        let player = ctx.player;
+        const wasPlaying = Boolean(player && (player.playing || player.paused));
+        if (!player) {
+          player = await ctx.music.createPlayer({
+            guildId: interaction.guildId,
+            voiceId: ctx.voiceChannel.id,
+            textId: interaction.channelId,
+            deaf: true,
+            volume: musicDb.getSettings(interaction.guildId).default_volume,
+          });
+        }
+        player.queue.add(tracks);
+        if (!player.playing && !player.paused) await player.play();
+        return interaction.editReply(
+          /** @type {import('discord.js').InteractionEditReplyOptions} */ (
+            formatReply({
+              container: {
+                color: '#5865F2',
+                blocks: [
+                  wasPlaying
+                    ? `📻 Added **${artist} Radio** (**${tracks.length}** tracks) to the queue — will play after the current queue!`
+                    : `📻 Started **${artist} Radio** — joined <#${ctx.voiceChannel.id}> and queued **${tracks.length}** tracks!`,
+                ],
+              },
+            })
+          )
+        );
+      }
     }
 
     // ── AUDIO GROUP ──
@@ -628,8 +799,15 @@ module.exports = {
         if (!(await ensureMusicPremium(client, interaction))) return;
         const ctx = await requireMusicContext(client, interaction, { requirePlayer: true, requirePlaying: true, requireDJ: true });
         if (!ctx) return;
-        const key = interaction.options.getString('preset');
-        const preset = FILTER_PRESETS[key] || FILTER_PRESETS.off;
+        const rawKey = String(interaction.options.getString('preset') || '').trim().toLowerCase();
+        const key = rawKey === 'reset' ? 'off' : rawKey;
+        const preset = FILTER_PRESETS[key];
+        if (!preset) {
+          return interaction.reply({
+            content: `❌ Unknown filter preset \`${rawKey}\`. Available: ${Object.keys(FILTER_PRESETS).map((k) => `\`${k}\``).join(', ')}`,
+            flags: MessageFlags.Ephemeral,
+          });
+        }
         await ctx.player.shoukaku.setFilters(preset.data);
         return interaction.reply({ content: `🎛️ Audio filter set to **${preset.label}**.` });
       }
@@ -723,33 +901,55 @@ module.exports = {
       if (sub === 'setup') {
         if (!ensureManageGuild(interaction)) return;
         const picked = interaction.options.getChannel('channel');
-        if (!picked) {
-          musicDb.updateSettings(interaction.guildId, { request_channel_id: null, request_message_id: null });
-          return interaction.reply({ content: '🔕 Music request channel disabled.', flags: MessageFlags.Ephemeral });
+        if (picked) {
+          const ch = interaction.guild?.channels.cache.get(picked.id);
+          if (!ch || !ch.isTextBased() || ch.isDMBased()) {
+            return interaction.reply({ content: 'Please select a valid text, voice, or stage channel.', flags: MessageFlags.Ephemeral });
+          }
+          await deployDjConsole(ch, interaction.guildId, LEO_FILTERS);
+          return interaction.reply({ content: `✅ Dedicated **DJ Studio** deployed in ${ch}!`, flags: MessageFlags.Ephemeral });
         }
-        const ch = interaction.guild?.channels.cache.get(picked.id);
-        if (!ch || !ch.isTextBased() || ch.isDMBased() || ch.type !== ChannelType.GuildText) {
-          return interaction.reply({ content: 'Please select a valid text channel.', flags: MessageFlags.Ephemeral });
-        }
-        const msg = await ch.send(
-          /** @type {import('discord.js').MessageCreateOptions} */ (
-            formatReply({
-              container: {
-                color: '#5865F2',
-                blocks: [
-                  '## 🎵 Alone Music — Request Channel',
-                  '---',
-                  'Join a voice channel and type any **song name or URL** here to start playing!',
-                ],
-              },
-            })
-          )
+
+        // MuseHeart-style interactive DJ / Song-Request Channel setup panel
+        const expiresUnix = Math.floor((Date.now() + 45000) / 1000);
+        const curId = musicDb.getSettings(interaction.guildId).request_channel_id;
+        const selectRow = new ActionRowBuilder().addComponents(
+          new ChannelSelectMenuBuilder()
+            .setCustomId(`music:setup_pick:${interaction.user.id}`)
+            .setPlaceholder('Select an existing channel for song requests...')
+            .addChannelTypes(ChannelType.GuildText, ChannelType.GuildVoice, ChannelType.GuildStageVoice)
         );
-        musicDb.updateSettings(interaction.guildId, {
-          request_channel_id: ch.id,
-          request_message_id: msg.id,
+        const btnRow = new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId(`music:setup_create:${interaction.user.id}:text`).setEmoji('💬').setLabel('Create Text Channel').setStyle(ButtonStyle.Secondary),
+          new ButtonBuilder().setCustomId(`music:setup_create:${interaction.user.id}:voice`).setEmoji('🔊').setLabel('Create Voice Channel').setStyle(ButtonStyle.Secondary),
+          new ButtonBuilder().setCustomId(`music:setup_create:${interaction.user.id}:stage`).setEmoji('🎙️').setLabel('Create Stage Channel').setStyle(ButtonStyle.Secondary),
+          new ButtonBuilder().setCustomId(`music:setup_disable:${interaction.user.id}`).setEmoji('🔕').setLabel('Disable').setStyle(ButtonStyle.Secondary).setDisabled(!curId),
+          new ButtonBuilder().setCustomId(`music:setup_cancel:${interaction.user.id}`).setEmoji('❌').setLabel('Cancel').setStyle(ButtonStyle.Danger)
+        );
+        const panel = new ContainerBuilder()
+          .setAccentColor(0x5865f2)
+          .addTextDisplayComponents(
+            new TextDisplayBuilder().setContent(
+              `### 🎧 Setup Song-Request Channel\n` +
+                `Select an existing channel below or click a button to create a new dedicated DJ channel.\n` +
+                `-# Current: ${curId ? `<#${curId}>` : '*Not set*'}  •  Please choose <t:${expiresUnix}:R>.`
+            )
+          )
+          .addSeparatorComponents(new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small).setDivider(true))
+          .addActionRowComponents(selectRow, btnRow);
+        return interaction.reply({ components: [panel], flags: MessageFlags.IsComponentsV2 });
+      }
+
+      if (sub === 'channel') {
+        if (!ensureManageGuild(interaction)) return;
+        const picked = interaction.options.getChannel('channel');
+        musicDb.updateSettings(interaction.guildId, { music_channel_id: picked?.id || null });
+        return interaction.reply({
+          content: picked
+            ? `🎵 Music commands restricted to ${picked}.`
+            : '🎵 Music channel restriction cleared — allowed everywhere.',
+          flags: MessageFlags.Ephemeral,
         });
-        return interaction.reply({ content: `✅ Music request channel set to ${ch}!`, flags: MessageFlags.Ephemeral });
       }
 
       if (sub === '247') {
@@ -785,7 +985,7 @@ module.exports = {
         const preset = interaction.options.getString('preset');
         await interaction.deferReply();
         if (preset && BANNER_THEMES[preset]) {
-          musicDb.updateSettings(interaction.guildId, { banner_theme: preset });
+          musicDb.updateSettings(interaction.guildId, { banner_theme: preset, theme_locked: true });
           const activePlayer = client.music?.players?.get(interaction.guildId);
           if (activePlayer?.queue?.current) {
             await refreshNowPlayingMessage(client, activePlayer, { reRenderBanner: true });
@@ -793,6 +993,15 @@ module.exports = {
         }
         const payload = await buildPresetPanel(interaction.guildId, interaction.user.id, preset || null);
         return interaction.editReply(payload);
+      }
+
+      if (sub === 'defaultvolume') {
+        if (!ensureManageGuild(interaction)) return;
+        const vol = interaction.options.getInteger('volume');
+        musicDb.updateSettings(interaction.guildId, { default_volume: vol });
+        const player = client.music?.players?.get(interaction.guildId);
+        if (player) player.setVolume(vol);
+        return interaction.reply({ content: `🔊 Default server volume set to **${vol}%**.` });
       }
 
       if (sub === 'forcefix') {
@@ -964,32 +1173,8 @@ module.exports = {
         if (nodes.length === 0) {
           return interaction.reply({ content: 'No Lavalink nodes configured.', flags: MessageFlags.Ephemeral });
         }
-        const lines = nodes.map((n) => {
-          const stateLabel =
-            n.state === Constants.State.CONNECTED
-              ? '🟢 Connected'
-              : n.state === Constants.State.CONNECTING
-                ? '🟡 Connecting'
-                : '🔴 Disconnected';
-          const stats = n.stats;
-          const memUsed = stats?.memory ? `${Math.round(stats.memory.used / 1024 / 1024)} MB` : 'N/A';
-          const cpu = stats?.cpu ? `${(stats.cpu.systemLoad * 100).toFixed(1)}%` : 'N/A';
-          return [
-            `**${n.name}** — ${stateLabel}`,
-            `> ├─ **Players:** \`${stats?.players ?? 0}\` (\`${stats?.playingPlayers ?? 0}\` playing)`,
-            `> ├─ **CPU Load:** \`${cpu}\` • **RAM:** \`${memUsed}\``,
-            `> ╰─ **Uptime:** \`${stats?.uptime ? `${Math.floor(stats.uptime / 60000)}m` : 'N/A'}\``,
-          ].join('\n');
-        });
         return interaction.reply(
-          /** @type {import('discord.js').InteractionReplyOptions} */ (
-            formatReply({
-              container: {
-                color: '#06B6D4',
-                blocks: ['## 📡 Lavalink Audio Nodes', '---', lines.join('\n\n')],
-              },
-            })
-          )
+          /** @type {import('discord.js').InteractionReplyOptions} */ (buildLavalinkPage(client, interaction.user.id, 0))
         );
       }
 
@@ -1061,22 +1246,50 @@ module.exports = {
     }
   },
 
+  async autocomplete(client, interaction) {
+    const focused = String(interaction.options.getFocused() || '').toLowerCase();
+    const items = Object.entries(FILTER_PRESETS)
+      .filter(([key, f]) => key.includes(focused) || f.label.toLowerCase().includes(focused))
+      .slice(0, 25)
+      .map(([value, f]) => ({ name: `${f.label} (${value})`, value }));
+    return interaction.respond(items);
+  },
+
   async handleAction(client, interaction) {
     const [, action, ownerId, extra] = interaction.customId.split(':');
     if (ownerId && interaction.user.id !== ownerId) {
       return interaction.reply({ content: 'Only the command user can use this control.', flags: MessageFlags.Ephemeral });
     }
 
+    if (action === 'lavalink_page' && interaction.isButton()) {
+      if (!client.music) {
+        return interaction.update({ content: '🎵 Music engine is offline.', components: [] });
+      }
+      const page = Number(extra) || 0;
+      return interaction.update(
+        /** @type {import('discord.js').InteractionUpdateOptions} */ (buildLavalinkPage(client, interaction.user.id, page))
+      );
+    }
+
+    if (action === 'preset_cat' && interaction.isStringSelectMenu()) {
+      await interaction.deferUpdate();
+      const cat = interaction.values[0];
+      const first = Object.values(BANNER_THEMES).find((t) => t.category === cat)?.key || null;
+      const payload = await buildPresetPanel(interaction.guildId, interaction.user.id, first, cat);
+      return interaction.editReply(payload);
+    }
+
     if (action === 'preset_select' && interaction.isStringSelectMenu()) {
       await interaction.deferUpdate();
-      const payload = await buildPresetPanel(interaction.guildId, interaction.user.id, interaction.values[0]);
+      const cat = extra && THEME_CATEGORIES[extra] ? extra : null;
+      const payload = await buildPresetPanel(interaction.guildId, interaction.user.id, interaction.values[0], cat);
       return interaction.editReply(payload);
     }
 
     if (action === 'preset_save' && interaction.isButton()) {
       if (!ensureManageGuild(interaction)) return;
-      const key = extra && BANNER_THEMES[extra] ? extra : 'melt';
-      musicDb.updateSettings(interaction.guildId, { banner_theme: key });
+      const key = extra && BANNER_THEMES[extra] ? extra : 'liquid_glass';
+      musicDb.updateSettings(interaction.guildId, { banner_theme: key, theme_locked: true });
       await interaction.deferUpdate();
       const activePlayer = client.music?.players?.get(interaction.guildId);
       if (activePlayer?.queue?.current) {
@@ -1088,14 +1301,80 @@ module.exports = {
 
     if (action === 'preset_reset' && interaction.isButton()) {
       if (!ensureManageGuild(interaction)) return;
-      musicDb.updateSettings(interaction.guildId, { banner_theme: 'melt' });
+      musicDb.updateSettings(interaction.guildId, { banner_theme: 'liquid_glass', theme_locked: false });
       await interaction.deferUpdate();
       const activePlayer = client.music?.players?.get(interaction.guildId);
       if (activePlayer?.queue?.current) {
-        await refreshNowPlayingMessage(client, activePlayer, { reRenderBanner: true });
+        await refreshNowPlayingMessage(client, activePlayer, { reRenderBanner: true, rollTheme: true });
       }
-      const payload = await buildPresetPanel(interaction.guildId, interaction.user.id, 'melt');
+      const payload = await buildPresetPanel(interaction.guildId, interaction.user.id, 'liquid_glass');
       return interaction.editReply(payload);
+    }
+
+    // MuseHeart-style DJ / Song-Request Channel setup actions
+    if (action === 'setup_cancel' && interaction.isButton()) {
+      if (!ensureManageGuild(interaction)) return;
+      return interaction.update({
+        components: [new ContainerBuilder().setAccentColor(0x64748b).addTextDisplayComponents(new TextDisplayBuilder().setContent('❌ Setup cancelled.'))],
+        flags: MessageFlags.IsComponentsV2,
+      });
+    }
+
+    if (action === 'setup_disable' && interaction.isButton()) {
+      if (!ensureManageGuild(interaction)) return;
+      musicDb.updateSettings(interaction.guildId, { request_channel_id: null, request_message_id: null });
+      return interaction.update({
+        components: [new ContainerBuilder().setAccentColor(0x64748b).addTextDisplayComponents(new TextDisplayBuilder().setContent('🔕 Song-request channel disabled.'))],
+        flags: MessageFlags.IsComponentsV2,
+      });
+    }
+
+    if (action === 'setup_pick' && interaction.isChannelSelectMenu()) {
+      if (!ensureManageGuild(interaction)) return;
+      await interaction.deferUpdate();
+      const ch = interaction.guild?.channels.cache.get(interaction.values[0]);
+      if (!ch || !ch.isTextBased() || ch.isDMBased()) {
+        return interaction.editReply({
+          components: [new ContainerBuilder().setAccentColor(0xef4444).addTextDisplayComponents(new TextDisplayBuilder().setContent('❌ Invalid channel selected.'))],
+          flags: MessageFlags.IsComponentsV2,
+        });
+      }
+      await deployDjConsole(ch, interaction.guildId, LEO_FILTERS);
+      return interaction.editReply({
+        components: [new ContainerBuilder().setAccentColor(0x22c55e).addTextDisplayComponents(new TextDisplayBuilder().setContent(`✅ Dedicated **DJ Studio** deployed in ${ch}!`))],
+        flags: MessageFlags.IsComponentsV2,
+      });
+    }
+
+    if (action === 'setup_create' && interaction.isButton()) {
+      if (!ensureManageGuild(interaction)) return;
+      await interaction.deferUpdate();
+      const kind = extra || 'text';
+      const chType =
+        kind === 'voice'
+          ? ChannelType.GuildVoice
+          : kind === 'stage'
+            ? ChannelType.GuildStageVoice
+            : ChannelType.GuildText;
+      const name = kind === 'text' ? 'alone-music-requests' : 'Alone Music';
+      const ch = await interaction.guild.channels
+        .create({ name, type: chType, reason: 'AloneBot DJ / Song-Request Channel setup' })
+        .catch(() => null);
+      if (!ch) {
+        return interaction.editReply({
+          components: [new ContainerBuilder().setAccentColor(0xef4444).addTextDisplayComponents(new TextDisplayBuilder().setContent('❌ Could not create channel — check my **Manage Channels** permission.'))],
+          flags: MessageFlags.IsComponentsV2,
+        });
+      }
+      if (ch.isTextBased?.()) {
+        await deployDjConsole(ch, interaction.guildId, LEO_FILTERS);
+      } else {
+        musicDb.updateSettings(interaction.guildId, { request_channel_id: ch.id, request_message_id: null });
+      }
+      return interaction.editReply({
+        components: [new ContainerBuilder().setAccentColor(0x22c55e).addTextDisplayComponents(new TextDisplayBuilder().setContent(`✅ Created ${ch} and deployed the **DJ Studio**!`))],
+        flags: MessageFlags.IsComponentsV2,
+      });
     }
 
     if (action === 'similar_mode' && interaction.isButton()) {

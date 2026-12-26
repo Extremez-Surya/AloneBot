@@ -1,5 +1,6 @@
 const { Collection, EmbedBuilder, MessageFlags } = require('discord.js');
 const premiumDb = require('./premiumDb.js');
+const musicDb = require('./musicDb.js');
 
 async function safeErrorReply(interaction, description) {
   const embed = new EmbedBuilder().setColor('Red').setDescription(description);
@@ -35,8 +36,13 @@ function checkCooldown(client, command, userId) {
 async function runSlashCommand(client, interaction) {
   if (!interaction.guild) return;
 
-  // Handle Buttons, Dropdowns & Modals (customId format: "commandName:action:ownerId")
-  if (interaction.isButton() || interaction.isAnySelectMenu() || interaction.isModalSubmit()) {
+  // Handle Buttons, Dropdowns, Overflow Menu Items (type 26) & Modals (customId format: "commandName:action:ownerId")
+  if (
+    interaction.isButton() ||
+    interaction.isAnySelectMenu() ||
+    interaction.isModalSubmit() ||
+    interaction.componentType === 26
+  ) {
     const [cmdName] = interaction.customId.split(':');
     const command =
       client.commands.get(cmdName) ||
@@ -68,6 +74,24 @@ async function runSlashCommand(client, interaction) {
 
   const command = client.commands.get(interaction.commandName);
   if (!command) return;
+
+  // Enforce optional /music config channel restriction (music commands only, admins/config bypassed)
+  if (command.category === 'music' && !['dj', 'skins'].includes(command.data.name)) {
+    const isMusicConfigChannel =
+      command.data.name === 'music' &&
+      interaction.options.getSubcommandGroup(false) === 'config' &&
+      interaction.options.getSubcommand(false) === 'channel';
+    if (!isMusicConfigChannel) {
+      const ms = musicDb.getSettings(interaction.guildId);
+      const djThreadId = ms.dj_panel_ids?.threadId || null;
+      const allowed = new Set(
+        [ms.music_channel_id, ms.request_channel_id, djThreadId].filter(Boolean)
+      );
+      if (ms.music_channel_id && !allowed.has(interaction.channelId)) {
+        return safeErrorReply(interaction, `🎵 Use <#${ms.music_channel_id}> for music commands.`);
+      }
+    }
+  }
 
   if (command.devOnly && !client.config.developerIds?.includes(interaction.user.id)) {
     return safeErrorReply(interaction, 'This command is restricted to bot developers.');

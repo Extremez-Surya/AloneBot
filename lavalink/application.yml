@@ -1,0 +1,155 @@
+server: # REST and WS server
+  port: 25555
+  address: 0.0.0.0
+  http2:
+    enabled: false # Keep false unless behind a proper HTTP/2 reverse proxy
+
+lavalink:
+  plugins:
+    # LavaSrc — Spotify, JioSaavn, FloweryTTS, Deezer, Apple Music, Tidal, Qobuz, Yandex
+    - dependency: "com.github.topi314.lavasrc:lavasrc-plugin:4.8.3"
+      repository: "https://maven.lavalink.dev/releases"
+      snapshot: false
+    # LavaSearch — fast autocomplete & multi-source search
+    - dependency: "com.github.topi314.lavasearch:lavasearch-plugin:1.0.0"
+      repository: "https://maven.lavalink.dev/releases"
+      snapshot: false
+    # Optional: Lavalink YouTube source plugin (uncomment if you also add OAuth/poToken)
+    # - dependency: "dev.lavalink.youtube:youtube-plugin:1.11.4"
+    #   repository: "https://maven.lavalink.dev/releases"
+    #   snapshot: false
+
+  server:
+    password: "vinaykumar"
+    sources:
+      youtube: false          # Set true only with youtube-plugin + valid OAuth/poToken
+      bandcamp: true
+      soundcloud: true
+      twitch: true
+      vimeo: true
+      nico: false
+      http: true
+      local: false
+    filters:
+      volume: true
+      equalizer: true
+      karaoke: true
+      timescale: true
+      tremolo: true
+      vibrato: true
+      distortion: true
+      rotation: true
+      channelMix: true
+      lowPass: true
+
+    # === HD AUDIO & LAG/BUFFER-FREE TUNING ===
+    bufferDurationMs: 400            # Smooth low-latency internal buffer
+    frameBufferDurationMs: 5000      # 5s buffer prevents dropouts on micro-lags
+    nonAllocatingFrameBuffer: false
+    opusEncodingQuality: 10          # Max HD Opus encoding (0–10)
+    resamplingQuality: HIGH          # Highest audio clarity (default was LOW!)
+    soundcloudFilterOutPreviewTracks: true # Never play 30s SoundCloud previews!
+    trackStuckThresholdMs: 10000     # Auto-recover stuck tracks after 10s
+    useSeekGhosting: true            # Smooth seek without silence/glitch
+    youtubePlaylistLoadLimit: 6
+    playerUpdateInterval: 5          # Fast progress bar / timestamp sync (seconds)
+    youtubeSearchEnabled: true
+    soundcloudSearchEnabled: true
+    gc-warnings: false
+    timeouts:
+      connectTimeoutMs: 8000         # Safer than 3000ms for HD streams
+      connectionRequestTimeoutMs: 8000
+      socketTimeoutMs: 10000
+
+plugins:
+  lavasrc:
+    # HD-first mirroring order (uncomment dzisrc/dzsearch after adding Deezer ARL + masterKey)
+    providers:
+      - 'jssearch:"%QUERY%"'
+      - 'scsearch:"%QUERY%"'
+      # - 'dzisrc:"%ISRC%"'
+      # - 'dzsearch:"%QUERY%"'
+    sources:
+      spotify: false          # Spotify Web API now requires active Spotify Premium on app owner account
+      applemusic: false       # Set true ONLY after filling mediaAPIToken below
+      deezer: false           # Set true ONLY after filling masterDecryptionKey + arl below
+      yandexmusic: false
+      flowerytts: true
+      youtube: false
+      vkmusic: false
+      tidal: false            # Set true ONLY after filling tidal.token below
+      qobuz: false
+      jiosaavn: true
+    lyrics-sources:
+      spotify: false
+      deezer: false           # Set true after enabling deezer above
+      youtube: false
+      yandexmusic: false
+      vkmusic: false
+
+    spotify:
+      clientId: "f780e201d0de4860b632bf833b64972f"
+      clientSecret: "d2b1fb0780144532839789725684e139"
+      countryCode: "IN"
+      playlistLoadLimit: 6
+      albumLoadLimit: 6
+      resolveArtistsInSearch: true
+      localFiles: false
+
+    deezer:
+      # Put your Deezer masterDecryptionKey + arl for true 320kbps MP3 / FLAC full tracks
+      masterDecryptionKey: "${DEEZER_MASTER_KEY:}"
+      arl: "${DEEZER_ARL:}"
+      formats: ["FLAC", "MP3_320", "MP3_128", "MP3_64"]
+
+    applemusic:
+      countryCode: "IN"
+      playlistLoadLimit: 6
+      albumLoadLimit: 6
+      mediaAPIToken: "${APPLE_MEDIA_TOKEN:}"
+
+    tidal:
+      countryCode: "IN"
+      searchLimit: 6
+      token: "${TIDAL_TOKEN:}"
+
+    jiosaavn:
+      decryption:
+        secretKey: "38346591"
+        algorithm: "DES"
+        transformation: "DES/ECB/PKCS5Padding"
+
+    flowerytts:
+      voice: "en-US-AriaNeural"
+      translate: false
+      silence: 0
+      speed: 1.0
+      audioFormat: "mp3"
+
+metrics:
+  prometheus:
+    enabled: false
+    endpoint: /metrics
+
+sentry:
+  dsn: ""
+  environment: ""
+
+logging:
+  file:
+    path: ./logs/
+  level:
+    root: INFO
+    lavalink: INFO
+    com.github.topi314.lavasrc: INFO
+  request:
+    enabled: true
+    includeClientInfo: false
+    includeHeaders: false
+    includeQueryString: false
+    includePayload: false
+    maxPayloadLength: 10000
+  logback:
+    rollingpolicy:
+      max-file-size: 50MB
+      max-history: 7

@@ -86,33 +86,75 @@ module.exports = defineEvent({
       }
     }
 
-    // 3. Dedicated Music Request Channel auto-play
+    // 3. Dedicated Music Request Channel (direct URL plays immediately; text shows clean multi-select picker!)
     const musicSettings = musicDb.getSettings(message.guild.id);
-    if (
+    const djThreadId = musicSettings.dj_panel_ids?.threadId || null;
+    const inDjChannel =
       musicSettings.request_channel_id &&
-      message.channel.id === musicSettings.request_channel_id &&
-      bot.music
-    ) {
+      (message.channel.id === musicSettings.request_channel_id ||
+        (djThreadId && message.channel.id === djThreadId));
+    if (inDjChannel && bot.music) {
+      const { ActionRowBuilder, StringSelectMenuBuilder, MessageFlags } = require('discord.js');
+      const { formatMs } = require('../core/musicCard.js');
+      const query = message.content.trim();
       const vc = message.member?.voice?.channel;
-      if (vc && message.content.trim()) {
+      if (vc && query) {
         let player = bot.music.players.get(message.guild.id);
         if (!player) {
           player = await bot.music
             .createPlayer({
               guildId: message.guild.id,
               voiceId: vc.id,
-              textId: message.channel.id,
+              textId: musicSettings.request_channel_id,
               deaf: true,
               volume: musicSettings.default_volume,
             })
             .catch(() => null);
         }
         if (player && player.voiceId === vc.id) {
-          const res = await bot.music.search(message.content.trim(), { requester: message.author }).catch(() => null);
-          if (res?.tracks?.length) {
-            if (res.type === 'PLAYLIST') player.queue.add(res.tracks);
-            else player.queue.add(res.tracks[0]);
-            if (!player.playing && !player.paused) await player.play().catch(() => {});
+          const isUrl = /^https?:\/\//i.test(query);
+          const res = await bot.music
+            .search(query, { requester: message.author, source: isUrl ? undefined : 'scsearch:' })
+            .catch(() => null);
+          const tracks = res?.tracks || [];
+          if (tracks.length) {
+            if (isUrl || res.type === 'PLAYLIST' || tracks.length === 1) {
+              if (res.type === 'PLAYLIST') player.queue.add(tracks);
+              else player.queue.add(tracks[0]);
+              if (!player.playing && !player.paused) await player.play().catch(() => {});
+            } else {
+              // Clean search results multi-select picker (pick 1–5 songs!)
+              const token = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+              const picks = tracks.slice(0, 8);
+              if (!bot._djSearchCache) bot._djSearchCache = new Map();
+              bot._djSearchCache.set(token, { userId: message.author.id, tracks: picks });
+              setTimeout(() => bot._djSearchCache.delete(token), 40000).unref?.();
+
+              const menu = new ActionRowBuilder().addComponents(
+                new StringSelectMenuBuilder()
+                  .setCustomId(`nowplaying:dj_pick:${token}`)
+                  .setPlaceholder(`Pick song(s) for "${query.slice(0, 40)}"...`)
+                  .setMinValues(1)
+                  .setMaxValues(Math.min(5, picks.length))
+                  .addOptions(
+                    picks.map((t, i) => ({
+                      label: `${i + 1}. ${String(t.title || 'Track').slice(0, 85)}`,
+                      value: String(i),
+                      description: `${String(t.author || 'Artist').slice(0, 60)} [${t.isStream ? 'LIVE' : formatMs(t.length)}]`,
+                      emoji: '🎵',
+                    }))
+                  )
+              );
+              const pickMsg = await message.channel
+                .send({
+                  content: `🎧 <@${message.author.id}> **Select track(s) to queue:**`,
+                  components: [menu],
+                })
+                .catch(() => null);
+              if (pickMsg) {
+                setTimeout(() => pickMsg.delete().catch(() => {}), 35000).unref?.();
+              }
+            }
           }
         }
       }

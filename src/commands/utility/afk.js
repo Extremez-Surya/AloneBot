@@ -58,6 +58,16 @@ module.exports = defineCommand({
     }
 
     const isGlobal = bot.action === 'global';
+    if (isGlobal) {
+      const premiumDb = require('../../core/premiumDb.js');
+      const isDev = Boolean(bot.client.config?.developerIds?.includes(bot.user.id));
+      if (!isDev && !premiumDb.hasPremium(bot.guild.id, bot.user.id)) {
+        return bot.reply({
+          text: '👑 **Global AFK** requires **Alone Premium** (`Pro` or `Server Pro`). Use **Server AFK** for free or `/premium` to upgrade!',
+          secret: true,
+        });
+      }
+    }
     const pending = bot.client.afkPending;
     const reason = pending?.get(bot.user.id) || 'No reason provided';
     pending?.delete(bot.user.id);

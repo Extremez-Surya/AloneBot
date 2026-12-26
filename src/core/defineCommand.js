@@ -3,11 +3,19 @@ const { formatReply } = require('./ui.js');
 
 function addOption(builder, opt) {
   const type = (opt.type || 'text').toLowerCase();
-  const configure = (option) =>
+  const configure = (option) => {
     option
       .setName(opt.name)
       .setDescription(opt.description || 'No description')
       .setRequired(Boolean(opt.required));
+
+    if (Array.isArray(opt.choices)) {
+      for (const ch of opt.choices) {
+        option.addChoices({ name: ch.name, value: ch.value });
+      }
+    }
+    return option;
+  };
 
   if (type === 'user') return builder.addUserOption(configure);
   if (type === 'channel') return builder.addChannelOption(configure);

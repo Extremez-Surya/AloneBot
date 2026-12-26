@@ -120,6 +120,19 @@ const data = new SlashCommandBuilder()
       .setDescription('Preview a saved embed.')
       .addStringOption((o) => nameOption(o))
   )
+  .addSubcommand((sub) =>
+    sub
+      .setName('defaultcolor')
+      .setDescription('Set the default accent color for embeds in this server.')
+      .addStringOption((o) =>
+        o.setName('color').setDescription('Hex (#5865F2) or color name (blue, red, green)').setRequired(true)
+      )
+  )
+  .addSubcommand((sub) =>
+    sub
+      .setName('resetall')
+      .setDescription('Delete all saved embeds and reset the custom embed color.')
+  )
   .addSubcommandGroup((group) =>
     group
       .setName('edit')
@@ -242,6 +255,51 @@ module.exports = {
       );
     }
 
+    if (sub === 'defaultcolor') {
+      const raw = interaction.options.getString('color');
+      const hex = parseColor(raw, null);
+      if (!hex) {
+        return interaction.reply({
+          content: 'Invalid color! Please provide a hex code like `#5865F2` or a color name like `blue`, `red`, `green`.',
+          flags: MessageFlags.Ephemeral,
+        });
+      }
+      db.setDefaultColor(guildId, hex);
+      return interaction.reply(
+        /** @type {import('discord.js').InteractionReplyOptions} */ (
+          formatReply({
+            container: {
+              color: /** @type {`#${string}`} */ (hex),
+              secret: true,
+              blocks: ['## 🎨 Default Embed Color Updated', `> Server default embed color is now set to \`${hex}\`.`],
+            },
+          })
+        )
+      );
+    }
+
+    if (sub === 'resetall') {
+      const count = db.listEmbeds(guildId).length;
+      return interaction.reply(
+        /** @type {import('discord.js').InteractionReplyOptions} */ (
+          formatReply({
+            container: {
+              color: '#ED4245',
+              secret: true,
+              blocks: [
+                '## ⚠️ Confirm Embed Reset',
+                `This will permanently delete **${count} saved embed(s)** and reset the server’s custom embed color.`,
+              ],
+              buttons: [
+                { id: `embed:reset_confirm:${interaction.user.id}`, label: 'Confirm Reset', emoji: '🗑️', style: 'danger' },
+                { id: `embed:reset_cancel:${interaction.user.id}`, label: 'Cancel', emoji: '✖️', style: 'secondary' },
+              ],
+            },
+          })
+        )
+      );
+    }
+
     const rawName = interaction.options.getString('name');
     const name = db.normalizeName(rawName);
 
@@ -338,6 +396,23 @@ module.exports = {
         content: 'Only the person who opened this embed editor can modify it!',
         flags: MessageFlags.Ephemeral,
       });
+    }
+
+    if (action === 'reset_cancel') {
+      return interaction.update(
+        /** @type {import('discord.js').InteractionUpdateOptions} */ (
+          formatReply({ container: { color: '#64748B', blocks: ['## ✖️ Reset Cancelled', 'No saved embeds were deleted.'] } })
+        )
+      );
+    }
+
+    if (action === 'reset_confirm') {
+      db.resetGuildEmbeds(interaction.guildId);
+      return interaction.update(
+        /** @type {import('discord.js').InteractionUpdateOptions} */ (
+          formatReply({ container: { color: '#22C55E', blocks: ['## 🗑️ Embeds Reset', 'All saved embeds and custom embed color have been wiped.'] } })
+        )
+      );
     }
 
     const existing = db.getEmbed(interaction.guildId, name);

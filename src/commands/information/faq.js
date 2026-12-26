@@ -105,10 +105,11 @@ function getFaqItems(client) {
     {
       id: 'premium',
       emoji: '👑',
-      question: 'What is Alone Premium and how do I get it?',
+      question: 'What are the Premium tiers and perks?',
       answer: [
-        `Run \`/premium\` to view Premium commands & perks, or \`/buypremium\` for **User** or **Server** plans.`,
-        `• Check status anytime with \`/premiumstatus\`, or redeem a key with \`/prem redeem <code>\`.`,
+        `**Free:** 2-row controller · \`Pill Dock\` banner · core commands.`,
+        `**Pro (User):** 5-row Pro controller · Audio Filters · \`/playlist\` · \`/liked\` · Global AFK · No-Prefix.`,
+        `**Server Pro:** \`/dj setup\` Studio · \`/skins\` (75 themes + Deck Builder) · \`24/7\` VC mode · \`/custombot\`.`,
       ].join('\n'),
     },
     {
@@ -125,11 +126,11 @@ function getFaqItems(client) {
     {
       id: 'music',
       emoji: '🎵',
-      question: 'How does the Music system work?',
+      question: 'How do Music, /dj Studio, and /skins work?',
       answer: [
-        `Powered by **Lavalink + Spotify** with an interactive Now Playing card, buttons & modals:`,
-        `• \`/play\`, \`/nowplaying\`, \`/queue\`, \`/music info search|lyrics\`, \`/music queue autoplay\`, \`/music config dj|setup\``,
-        `• **Premium:** \`/music audio filter\` (Bassboost, Nightcore, 8D, Lo-Fi), \`/music config 247\`, and \`/playlist\`.`,
+        `**Free:** \`/play\`, \`/queue\`, \`/nowplaying\`, 2-row controller, \`Pill Dock\` banner, \`/music config channel\`.`,
+        `**Pro (User):** 5-row controller, multi-EQ Filters, \`/playlist\` & \`/liked\`.`,
+        `**Server Pro:** \`/dj setup\` Studio, \`/skins\` (75 live cards + Multi-Row Deck Builder) & \`24/7\` mode.`,
       ].join('\n'),
     },
     {

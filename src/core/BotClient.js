@@ -59,9 +59,14 @@ class BotClient extends Client {
 
   async start() {
     process.on('uncaughtException', (err) => this.logger.error('Error', err.stack || err.message));
-    process.on('unhandledRejection', (err) =>
-      this.logger.error('Error', err instanceof Error ? err.stack || err.message : String(err))
-    );
+    process.on('unhandledRejection', (err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/session not found|player not found/i.test(msg)) {
+        this.logger.warn('Lavalink', `Stale session dropped by node (${msg}) — ignoring ghost update.`);
+        return;
+      }
+      this.logger.error('Error', err instanceof Error ? err.stack || err.message : String(err));
+    });
 
     this.logger.banner('ALONE BOT', 'MODULAR CORE // V2');
     this.logger.info('System', `discord.js v${version} • Node ${process.versions.node}`);

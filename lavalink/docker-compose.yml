@@ -1,0 +1,21 @@
+services:
+  lavalink:
+    image: ghcr.io/lavalink-devs/lavalink:4
+    container_name: alonebot-lavalink
+    restart: unless-stopped
+    environment:
+      - _JAVA_OPTIONS=-Xmx2G -Xms512M -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200
+      - SERVER_PORT=2333
+      - SPOTIFY_CLIENT_ID=${SPOTIFY_CLIENT_ID}
+      - SPOTIFY_CLIENT_SECRET=${SPOTIFY_CLIENT_SECRET}
+      - DEEZER_ARL=${DEEZER_ARL:-}
+      - DEEZER_MASTER_KEY=${DEEZER_MASTER_KEY:-}
+      - APPLE_MEDIA_TOKEN=${APPLE_MEDIA_TOKEN:-}
+      - TIDAL_TOKEN=${TIDAL_TOKEN:-}
+    volumes:
+      - ./application.yml:/opt/Lavalink/application.yml:ro
+      - ./plugins:/opt/Lavalink/plugins
+      - ./logs:/opt/Lavalink/logs
+    ports:
+      - "2333:2333"
+    network_mode: bridge
